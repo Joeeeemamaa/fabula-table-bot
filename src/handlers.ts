@@ -96,18 +96,21 @@ function rollLine(name: string, pair: [Attr, Attr], s: Sheet, bonus: number, dl:
 /** Rolls one check for several players from their own sheets. */
 async function rollGroup(store: Store, guild: string, ids: string[], pair: [Attr, Attr], dl: number, bonus: number, rng: Rng) {
   const lines: string[] = [];
+  const short: string[] = [];
   let okCount = 0, crit = false, fumble = false;
   for (const id of ids) {
     const sheet = await store.getSheet(guild, id);
     if (!sheet) { lines.push(`${mention(id)}: no sheet in this server.`); continue; }
     const r = rollLine(mention(id), pair, sheet, bonus, dl, rng);
     lines.push(r.line);
+    short.push(`${sheet.name} ${r.roll.total} ${r.roll.crit ? '✨' : r.roll.fumble ? '💥' : r.ok ? '✅' : '❌'}`);
     if (r.ok) okCount++;
     crit ||= r.roll.crit;
     fumble ||= r.roll.fumble;
   }
+  const summary = short.join(' · ');
   const color = crit ? COLOR.crit : fumble ? COLOR.fumble : okCount === ids.length ? COLOR.ok : okCount === 0 ? COLOR.fail : COLOR.info;
-  return { lines, okCount, color };
+  return { lines, okCount, color, summary };
 }
 
 const sessionButtons = () => [{
@@ -119,10 +122,10 @@ const sessionButtons = () => [{
   ],
 }];
 
-async function sheetNames(store: Store, guild: string, ids: string[]) {
-  const names: Record<string, string> = {};
-  for (const id of ids) { const sh = await store.getSheet(guild, id); if (sh) names[id] = sh.name; }
-  return names;
+async function partySheets(store: Store, guild: string, ids: string[]) {
+  const sheets: Record<string, Sheet> = {};
+  for (const id of ids) { const sh = await store.getSheet(guild, id); if (sh) sheets[id] = sh; }
+  return sheets;
 }
 
 export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
@@ -330,7 +333,7 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
         case 'panel': {
           if (!s) return oops('No session in this channel.');
           if (!isGm(s)) return oops('Only the GM gets the roll panel.');
-          return reply(renderPanel(s, await sheetNames(store, guild, s.players)), true);
+          return reply(renderPanel(s, await partySheets(store, guild, s.players)), true);
         }
         case 'status': {
           if (!s) return oops('No session in this channel.');
@@ -435,7 +438,7 @@ async function handleComponent(i: Interaction, ctx: Ctx): Promise<Response> {
   // Everything else belongs to the GM
   if (s.gmId !== userId && !isAdmin) return oops('Only the GM can use the roll panel.');
   const panel = s.panel ?? defaultPanel();
-  const names = () => sheetNames(store, guild, s.players);
+  const names = () => partySheets(store, guild, s.players);
   const save = async () => { s.panel = panel; await store.putSession(channel, s); };
   const update = async (): Promise<Response> => ({ type: UPDATE, data: renderPanel(s, await names()) as Response['data'] });
 
@@ -443,8 +446,8 @@ async function handleComponent(i: Interaction, ctx: Ctx): Promise<Response> {
     s.panel = panel;
     return reply(renderPanel(s, await names()), true);
   }
-  if (id === 'panel:check') {
-    const v = i.data?.values?.[0] ?? '';
+  if (id === 'panel:check' || id.startsWith('panel:check:')) {
+    const v = id === 'panel:check' ? i.data?.values?.[0] ?? '' : id.slice('panel:check:'.length);
     if (v === 'custom') return customModal(panel) as Response;
     if (!PRESET_BY_ID[v]) return oops('Unknown check.');
     panel.check = v;
@@ -466,9 +469,24 @@ async function handleComponent(i: Interaction, ctx: Ctx): Promise<Response> {
     await save();
     return update();
   }
-  if (id === 'panel:dl') {
-    const dl = Number(i.data?.values?.[0]);
+  if (id === 'panel:dl' || id.startsWith('panel:dl:')) {
+    const dl = Number(id === 'panel:dl' ? i.data?.values?.[0] : id.slice('panel:dl:'.length));
     if ([7, 10, 13, 16].includes(dl)) panel.dl = dl;
+    await save();
+    return update();
+  }
+  if (id.startsWith('panel:toggle:')) {
+    const who = id.slice('panel:toggle:'.length);
+    if (!s.players.includes(who)) return update();
+    const current = new Set(panelTargets(panel, s));
+    if (current.has(who)) current.delete(who); else current.add(who);
+    if (!current.size) return oops('At least one player rolls. Press **Everyone** to reset.');
+    panel.players = current.size === s.players.length ? [] : s.players.filter((p) => current.has(p));
+    await save();
+    return update();
+  }
+  if (id === 'panel:all') {
+    panel.players = [];
     await save();
     return update();
   }
@@ -485,8 +503,9 @@ async function handleComponent(i: Interaction, ctx: Ctx): Promise<Response> {
     const targets = panelTargets(panel, s);
     if (!targets.length) return oops('Nobody has joined yet.');
     const check = panelCheck(panel);
-    const { lines, okCount, color } = await rollGroup(store, guild, targets, check.pair, panel.dl, panel.bonus, rng);
+    const { lines, okCount, color, summary } = await rollGroup(store, guild, targets, check.pair, panel.dl, panel.bonus, rng);
     s.lastPair = check.pair;
+    panel.last = `${check.label}: ${summary}`.slice(0, 300);
     await save();
     const bonus = panel.bonus ? ` · bonus ${panel.bonus > 0 ? '+' : ''}${panel.bonus}` : '';
     return reply({

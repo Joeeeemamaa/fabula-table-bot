@@ -26,6 +26,8 @@ export interface PanelState {
   players: string[];
   dl: number;
   bonus: number;
+  /** One-line summary of the last roll, shown on the panel. */
+  last?: string;
 }
 
 export interface Session {
