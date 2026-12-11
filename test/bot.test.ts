@@ -198,8 +198,8 @@ describe('commands', () => {
     const r = await handle(cmd('gm', 'session', sub('roll', [o('prompt', 'The bridge collapses, jump!')])), { store, rng: loaded(3, 3) });
     const t = text(r);
     expect(t).toContain('DEX + MIG');
-    expect(t).toContain('Aria');
-    expect(t).toContain('Bram');
+    expect(t).toContain('ARIA');
+    expect(t).toContain('BRAM');
     expect(t).toContain('Hard (13)'); // "collapses" sets the difficulty
     expect(t).toContain('d10');
     expect(text(await handle(cmd('p1', 'session', sub('roll', [o('prompt', 'jump')])), { store }))).toContain('Only the GM');
@@ -210,8 +210,8 @@ describe('commands', () => {
     const r = await handle(cmd('gm', 'session', sub('roll', [o('prompt', 'jump'), o('attributes', 'wlp+wlp'), o('player', 'p2')])), { store, rng: loaded(4, 4) });
     const t = text(r);
     expect(t).toContain('WLP + WLP');
-    expect(t).toContain('Bram');
-    expect(t).not.toContain('Aria');
+    expect(t).toContain('BRAM');
+    expect(t).not.toContain('ARIA');
   });
 
   it('fight: initiative order, NPCs and turns that wrap into a new round', async () => {
@@ -275,7 +275,8 @@ function click(user: string, custom_id: string, values?: string[]): Interaction 
     data: { custom_id, component_type: values ? 3 : 2, values },
   };
 }
-const panelText = (r: any) => JSON.stringify(r.data.embeds?.[0] ?? {});
+const panelText = (r: any) => JSON.stringify(r.data.components ?? r.data.embeds ?? {});
+const walk = (r: any): any[] => { const out: any[] = []; const go = (c: any) => { if (!c) return; out.push(c); (c.components ?? []).forEach(go); go(c.accessory); go(c.component); }; (r.data.components ?? []).forEach(go); return out; };
 
 describe('GM panel', () => {
   it('session start posts Join and GM panel buttons; players join by button', async () => {
@@ -294,25 +295,26 @@ describe('GM panel', () => {
     const store = await withSheets();
     expect(text(await handle(click('p1', 'session:panel'), { store }))).toContain('Only the GM');
     const r = await handle(click('gm', 'session:panel'), { store });
-    expect(r.data!.flags).toBe(64);
-    expect(panelText(r)).toContain('Athletics');
+    expect(r.data!.flags).toBe(64 | 32768);
+    expect(panelText(r)).toContain('ATHLETICS');
     expect(panelText(r)).toContain('everyone (2)');
-    expect((r.data!.components as any[]).length).toBe(5);
-    expect(panelText(r)).toContain('HP `▰▰▰▰▰`');
-    expect(text(await handle(cmd('gm', 'session', sub('panel')), { store }))).toContain('Only you see this panel');
+    expect(walk(r).length).toBeLessThanOrEqual(40);
+    expect(walk(r)[0]).toMatchObject({ type: 17, accent_color: 0xc9a227 });
+    expect(panelText(r)).toContain('HP ▰▰▰▰▰');
+    expect(text(await handle(cmd('gm', 'session', sub('panel')), { store }))).toContain('only you see this');
   });
 
   it('menus change the check, players, difficulty and bonus; the panel message updates', async () => {
     const store = await withSheets();
     const a = await handle(click('gm', 'panel:check', ['knowledge']), { store });
     expect(a.type).toBe(7);
-    expect(panelText(a)).toContain('Knowledge');
+    expect(panelText(a)).toContain('KNOWLEDGE');
     const b = await handle(click('gm', 'panel:players', ['p2']), { store });
-    expect(panelText(b)).toContain('for **Bram**');
+    expect(panelText(b)).toContain('for Bram');
     await handle(click('gm', 'panel:dl', ['16']), { store });
     const c = await handle(click('gm', 'panel:bonus:+1'), { store });
-    expect(panelText(c)).toContain('Very hard (16)');
-    expect(panelText(c)).toContain('bonus +1');
+    expect(panelText(c)).toContain('VERY HARD 16');
+    expect(panelText(c)).toContain('BONUS +1');
     expect(store.sessions.get('ch1')!.panel).toMatchObject({ check: 'knowledge', players: ['p2'], dl: 16, bonus: 1 });
   });
 
@@ -322,11 +324,12 @@ describe('GM panel', () => {
     await handle(click('gm', 'panel:dl', ['7']), { store });
     const r = await handle(click('gm', 'panel:roll'), { store, rng: loaded(4, 3) });
     expect(r.type).toBe(4);
-    expect(r.data!.flags).toBeUndefined();
+    expect(r.data!.flags).toBe(32768);
     const t = text(r);
-    expect(t).toContain('Strength: MIG + MIG vs Easy (7)');
-    expect(t).toContain('Aria');
-    expect(t).toContain('Bram');
+    expect(t).toContain('Strength · MIG + MIG');
+    expect(t).toContain('vs Easy (7)');
+    expect(t).toContain('ARIA');
+    expect(t).toContain('BRAM');
     expect(t).toContain('2/2 succeed');
   });
 
@@ -349,9 +352,9 @@ describe('GM panel', () => {
     };
     const updated = await handle(submit, { store });
     expect(updated.type).toBe(7);
-    expect(panelText(updated)).toContain('Calm the horses');
+    expect(panelText(updated)).toContain('CALM THE HORSES');
     const r = await handle(click('gm', 'panel:roll'), { store, rng: loaded(5, 5) });
-    expect(text(r)).toContain('Calm the horses: INS + WLP');
+    expect(text(r)).toContain('Calm the horses · INS + WLP');
   });
 
   it("players can't use the panel controls", async () => {
@@ -362,14 +365,14 @@ describe('GM panel', () => {
 });
 
 describe('GM panel buttons', () => {
-  const buttons = (r: any) => (r.data.components as any[]).flatMap((row) => row.components);
+  const buttons = (r: any) => walk(r).filter((c: any) => c.type === 2 || c.type === 3);
   const style = (r: any, id: string) => buttons(r).find((b: any) => b.custom_id === id)?.style;
 
   it('check and difficulty buttons light up when picked', async () => {
     const store = await withSheets();
     await handle(click('gm', 'panel:check:precision'), { store });
     const r = await handle(click('gm', 'panel:dl:13'), { store });
-    expect(panelText(r)).toContain('Precision · DEX + INS vs Hard (13)');
+    expect(panelText(r)).toContain('PRECISION  DEX+INS  vs HARD 13');
     expect(style(r, 'panel:check:precision')).toBe(1);
     expect(style(r, 'panel:check:athletics')).toBe(2);
     expect(style(r, 'panel:dl:13')).toBe(1);
@@ -379,8 +382,8 @@ describe('GM panel buttons', () => {
   it('player buttons toggle who rolls, never down to nobody, and Everyone resets', async () => {
     const store = await withSheets();
     const off = await handle(click('gm', 'panel:toggle:p1'), { store });
-    expect(panelText(off)).toContain('for **Bram**');
-    expect(panelText(off)).toContain('💤 **Aria**');
+    expect(panelText(off)).toContain('for Bram');
+    expect(panelText(off)).toContain('Skips');
     expect(style(off, 'panel:toggle:p1')).toBe(2);
     expect(text(await handle(click('gm', 'panel:toggle:p2'), { store }))).toContain('At least one');
     const back = await handle(click('gm', 'panel:toggle:p1'), { store });
@@ -395,27 +398,34 @@ describe('GM panel buttons', () => {
     await handle(click('gm', 'panel:roll'), { store, rng: loaded(1, 1) });
     const r = await handle(click('gm', 'panel:refresh'), { store });
     expect(panelText(r)).toContain('🩸');
-    expect(panelText(r)).toContain('Last roll: Athletics:');
+    expect(panelText(r)).toContain('last: Athletics:');
     expect(panelText(r)).toContain('💥');
   });
 
   it('colors results by outcome', async () => {
     const store = await withSheets();
     await handle(click('gm', 'panel:dl:7'), { store });
-    const color = async (...faces: number[]) => (await handle(click('gm', 'panel:roll'), { store, rng: loaded(...faces) })).data!.embeds![0].color;
+    const color = async (...faces: number[]) => ((await handle(click('gm', 'panel:roll'), { store, rng: loaded(...faces) })).data!.components as any[])[0].accent_color;
     expect(await color(6, 6)).toBe(0xffb300); // critical
     expect(await color(4, 4, 5, 3)).toBe(0x43a047); // all pass
     expect(await color(2, 1, 1, 2)).toBe(0xe53935); // all fail
   });
 
-  it('falls back to a menu past five players', async () => {
+  it('falls back to a menu past four players, staying under 40 parts', async () => {
     const store = await withSheets();
-    for (const u of ['p3', 'p4', 'p5', 'p6']) {
+    for (const u of ['p3', 'p4']) {
+      await handle(cmd(u, 'sheet', sub('create', [o('name', u), o('dex', 8), o('ins', 8), o('mig', 8), o('wlp', 8), o('classes', 'Darkblade 2, Entropist 1')])), { store });
+      await handle(click(u, 'session:join'), { store });
+    }
+    const four = await handle(click('gm', 'session:panel'), { store });
+    expect(walk(four).length).toBeLessThanOrEqual(40);
+    expect(buttons(four).filter((b: any) => b.custom_id?.startsWith('panel:toggle:')).length).toBe(4);
+    for (const u of ['p5', 'p6']) {
       await handle(cmd(u, 'sheet', sub('create', [o('name', u), o('dex', 8), o('ins', 8), o('mig', 8), o('wlp', 8)])), { store });
       await handle(click(u, 'session:join'), { store });
     }
     const r = await handle(click('gm', 'session:panel'), { store });
     expect(buttons(r).some((b: any) => b.custom_id === 'panel:players')).toBe(true);
-    expect((r.data!.components as any[]).length).toBe(5);
+    expect(walk(r).length).toBeLessThanOrEqual(40);
   });
 });

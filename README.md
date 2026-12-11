@@ -21,29 +21,42 @@ A Discord bot for **Fabula Ultima** tables. Each player keeps a character sheet 
 
 `/session start` posts a message with three buttons: players press **Join**, and the GM presses **GM panel**. The panel is a message only the GM sees, built so a GM on voice chat can run rolls in two clicks:
 
+It's styled like a JRPG battle menu: a gold-edged box, a ▸ cursor on whoever rolls, and monospace stat lines.
+
 ```
-🎲 Awareness · INS + WLP vs Hard (13)
-for Aria
-
-🎲 Aria · Wayfarer 2
-   HP ▰▰▰▰▱ 32/40 · MP ▰▰▰▱▱ 27/45
-💤 Bram · Darkblade 3
-   HP ▰▰▱▱▱ 20/55 🩸 · MP ▰▰▰▰▰ 45/45
-
-Last roll: Athletics: Aria 13 ✅ · Bram 8 ❌
-
-[Athletics] [Precision] [Awareness] [Knowledge] [Strength]
-[Endurance] [Resolve] [Composure] [Custom…]
-[Easy 7] [Normal 10] [Hard 13] [Very hard 16]
-[Aria] [Bram]
-[Roll] [Bonus −1] [Bonus +1] [Everyone] [Refresh]
+┃ ⚔️ Party · Round 2
+┃ GM panel · only you see this
+┃ ────────
+┃ ▸ ARIA     Lv5  HP ▰▰▰▰▱ 32/40   MP ▰▰▰▱▱ 27/45       [🎲 Rolls]
+┃   Wayfarer 2, Sharpshooter 3
+┃   BRAM     Lv5  HP ▰▰▱▱▱ 20/55   MP ▰▰▰▰▰ 45/45 🩸    [💤 Skips]
+┃   Darkblade 3
+┃ ────────
+┃ 👁️ ▸ AWARENESS  INS+WLP  vs HARD 13  BONUS +1
+┃ for Aria · last: Athletics: Aria 13 ✅ · Bram 8 ❌
+┃ [Athletics] [Precision] [Awareness] [Knowledge] [Strength]
+┃ [Endurance] [Resolve] [Composure] [Custom…]
+┃ [Easy 7] [Normal 10] [Hard 13] [Very hard 16] [🎲 Roll]
+┃ [Bonus −1] [Bonus +1] [Everyone] [Refresh]
 ```
 
-- **Party rows:** each player's HP and MP, Crisis (🩸) or 0 HP (💀), and whether they roll (🎲) or sit out (💤).
+- **Party rows:** each player's level, classes, HP and MP, Crisis (🩸) or 0 HP (💀), and a **Rolls / Skips** button beside them (past four players, a menu instead).
 - **Checks:** eight common checks as buttons; the picked one lights up. Athletics DEX + MIG, Precision DEX + INS, Awareness INS + WLP, Knowledge INS + INS, Strength MIG + MIG, Endurance MIG + WLP, Resolve WLP + WLP, Composure DEX + WLP.
 - **Custom…** opens a popup: name what they're doing ("Calm the horses") and pick any two Attributes.
-- **Difficulty** buttons, **Bonus −1 / +1**, and one button per player to toggle who rolls (a menu past five players). **Everyone** resets it.
-- **Roll** posts the results for the whole channel. Their side bar is gold on a critical success, green when everyone passes, red when everyone fails. The panel keeps your choices and shows the last roll.
+- **Difficulty** buttons, **Bonus −1 / +1**, and **Everyone** to put the whole party back in.
+- **Roll** posts the results for the whole channel in the same style. The box's edge is gold on a critical success, green when everyone passes, red when everyone fails:
+
+```
+┃ 👁️ Awareness · INS + WLP
+┃ vs Hard (13) · bonus +1
+┃ ────────
+┃ ▸ ARIA     d8 8 + d8 5  +1 = 14  ✅ success
+┃ ▸ BRAM     d8 6 + d8 6  +1 = 13  ✨ critical success
+┃ ────────
+┃ 2/2 succeed
+```
+
+The panel and results use Discord's newer message layout (Components V2: containers, sections, dividers).
 
 Prefer typing? `/session roll prompt:"The bridge collapses, jump!"` reads the words instead: a fixed keyword table in English and French (`src/keywords.ts`) picks the Attributes ("jump" → DEX + MIG) and the Difficulty ("collapses" → Hard), and the result says which word decided.
 

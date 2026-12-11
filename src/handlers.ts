@@ -1,7 +1,7 @@
 import { ATTRS, ATTR_NAMES, cryptoRng, describeRoll, difficultyName, parsePair, rollCheck, succeeds, type Attr, type Rng, type Roll } from './rules';
 import { builderTextToJson, clampTrack, fromBuilder, inCrisis, newSheet, parseClasses, type Sheet } from './sheet';
 import { readPrompt } from './keywords';
-import { customModal, defaultPanel, modalValues, panelCheck, panelTargets, PRESET_BY_ID, renderPanel } from './panel';
+import { customModal, defaultPanel, modalValues, panelCheck, panelTargets, PRESET_BY_ID, renderPanel, resultCard, type ResultRow } from './panel';
 import type { Combatant, Session, Store } from './store';
 
 // Turns one Discord interaction into one response. Pure apart from the store and the dice, so tests
@@ -45,10 +45,10 @@ const EPHEMERAL = 64;
 const COLOR = { info: 0x5865f2, ok: 0x43a047, fail: 0xe53935, crit: 0xffb300, fumble: 0x6d1b1b, sheet: 0x7e57c2 };
 const MANAGE_GUILD = 0x20n;
 
-const reply = (data: Response['data'], ephemeral = false): Response => ({
-  type: MESSAGE,
-  data: { ...data, ...(ephemeral ? { flags: EPHEMERAL } : {}), allowed_mentions: { parse: [] } },
-});
+const reply = (data: Response['data'], ephemeral = false): Response => {
+  const flags = (data?.flags ?? 0) | (ephemeral ? EPHEMERAL : 0);
+  return { type: MESSAGE, data: { ...data, ...(flags ? { flags } : {}), allowed_mentions: { parse: [] } } };
+};
 const oops = (text: string) => reply({ content: `⚠️ ${text}` }, true);
 
 function opt<T = string | number | boolean>(options: Option[] | undefined, name: string): T | undefined {
@@ -97,12 +97,14 @@ function rollLine(name: string, pair: [Attr, Attr], s: Sheet, bonus: number, dl:
 async function rollGroup(store: Store, guild: string, ids: string[], pair: [Attr, Attr], dl: number, bonus: number, rng: Rng) {
   const lines: string[] = [];
   const short: string[] = [];
+  const rows: ResultRow[] = [];
   let okCount = 0, crit = false, fumble = false;
   for (const id of ids) {
     const sheet = await store.getSheet(guild, id);
-    if (!sheet) { lines.push(`${mention(id)}: no sheet in this server.`); continue; }
+    if (!sheet) { lines.push(`${mention(id)}: no sheet in this server.`); rows.push({ mention: mention(id), sheet: null }); continue; }
     const r = rollLine(mention(id), pair, sheet, bonus, dl, rng);
     lines.push(r.line);
+    rows.push({ mention: mention(id), sheet, roll: r.roll, ok: r.ok });
     short.push(`${sheet.name} ${r.roll.total} ${r.roll.crit ? '✨' : r.roll.fumble ? '💥' : r.ok ? '✅' : '❌'}`);
     if (r.ok) okCount++;
     crit ||= r.roll.crit;
@@ -110,7 +112,7 @@ async function rollGroup(store: Store, guild: string, ids: string[], pair: [Attr
   }
   const summary = short.join(' · ');
   const color = crit ? COLOR.crit : fumble ? COLOR.fumble : okCount === ids.length ? COLOR.ok : okCount === 0 ? COLOR.fail : COLOR.info;
-  return { lines, okCount, color, summary };
+  return { lines, okCount, color, summary, rows };
 }
 
 const sessionButtons = () => [{
@@ -316,19 +318,16 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
           const ids = only ? [only] : s.players;
           if (!ids.length) return oops('Nobody has joined yet: players use `/session join`.');
           const bonus = Number(opt(subOpts, 'bonus') ?? 0);
-          const { lines, okCount, color } = await rollGroup(store, guild, ids, pair, dl, bonus, rng);
+          const { color, rows } = await rollGroup(store, guild, ids, pair, dl, bonus, rng);
           s.lastPair = pair;
           await store.putSession(channel, s);
           const why = override ? 'chosen by the GM' : reading.matched ? `“${reading.matched}” → ${reading.label}` : `no keyword matched, so ${reading.label}`;
           const dlWhy = opt(subOpts, 'difficulty') !== undefined ? '' : reading.dlWord ? ` (from “${reading.dlWord}”)` : ' (default)';
-          return reply({
-            embeds: [{
-              title: `${pair[0]} + ${pair[1]} vs ${difficultyName(dl)} (${dl})`,
-              description: `> ${prompt}\n\n${lines.join('\n')}`,
-              color,
-              footer: { text: `${ATTR_NAMES[pair[0]]} + ${ATTR_NAMES[pair[1]]}: ${why}. Difficulty${dlWhy}. ${okCount}/${ids.length} succeed.` },
-            }],
-          });
+          const preset = Object.values(PRESET_BY_ID).find((pr) => pr.pair[0] === pair[0] && pr.pair[1] === pair[1]);
+          return reply(resultCard({
+            emoji: preset?.emoji ?? '🎲', label: preset?.label ?? 'Check', pair, dl, bonus, rows, color, quote: prompt,
+            note: `${ATTR_NAMES[pair[0]]} + ${ATTR_NAMES[pair[1]]}: ${why}. Difficulty${dlWhy}.`,
+          }) as Response['data']);
         }
         case 'panel': {
           if (!s) return oops('No session in this channel.');
@@ -503,19 +502,13 @@ async function handleComponent(i: Interaction, ctx: Ctx): Promise<Response> {
     const targets = panelTargets(panel, s);
     if (!targets.length) return oops('Nobody has joined yet.');
     const check = panelCheck(panel);
-    const { lines, okCount, color, summary } = await rollGroup(store, guild, targets, check.pair, panel.dl, panel.bonus, rng);
+    const { color, summary, rows } = await rollGroup(store, guild, targets, check.pair, panel.dl, panel.bonus, rng);
     s.lastPair = check.pair;
     panel.last = `${check.label}: ${summary}`.slice(0, 300);
     await save();
-    const bonus = panel.bonus ? ` · bonus ${panel.bonus > 0 ? '+' : ''}${panel.bonus}` : '';
-    return reply({
-      embeds: [{
-        title: `${check.label}: ${check.pair[0]} + ${check.pair[1]} vs ${difficultyName(panel.dl)} (${panel.dl})${bonus}`,
-        description: lines.join('\n'),
-        color,
-        footer: { text: `${okCount}/${targets.length} succeed.` },
-      }],
-    });
+    return reply(resultCard({
+      emoji: PRESET_BY_ID[panel.check]?.emoji ?? '✏️', label: check.label, pair: check.pair, dl: panel.dl, bonus: panel.bonus, rows, color,
+    }) as Response['data']);
   }
   return oops('That button is from an older version of the bot.');
 }
