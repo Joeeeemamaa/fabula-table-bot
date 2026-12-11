@@ -8,7 +8,7 @@
       "binding": "DB",
       "database_name": "fabula-table-bot",
       // Replace with the id `npx wrangler d1 create fabula-table-bot` prints (see README).
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "ac8c22f7-43bc-4b88-9949-67a12b63d0fa"
     }
   ]
 }
