@@ -10,7 +10,7 @@ A Discord bot for **Fabula Ultima** tables. Each player keeps a character sheet 
 |---|---|
 | `/sheet create` | Build a character: name, the four Attribute dice, level, classes (`Darkblade 2, Entropist 1`). HP, MP, IP, Defense and Magic Defense are worked out for you. |
 | `/sheet quick` | Paste the key numbers from any sheet. |
-| `/sheet import` | Upload the `.json` exported from [Fabula Ultima Builder](https://github.com/Joeeeemamaa/fabula-ultima-builder), or paste its share link. |
+| `/sheet import` | Upload the `.json` exported from Fabula Ultima Builder, or paste its share link. |
 | `/sheet show` · `/sheet set` · `/sheet delete` | Look, adjust what the bot couldn't count (armor, special effects), remove. |
 | `/check dex+ins difficulty:10` | A Check from your sheet. Equal dice of 6+ are a critical success, double 1s a fumble. |
 | `/hp -12` · `/mp -10` · `/ip -1` · `/fp -1` · `/rest` | Trackers. Half HP or less puts you **in Crisis**; the GM can change anyone's. |
