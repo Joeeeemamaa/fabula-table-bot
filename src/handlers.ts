@@ -1,6 +1,7 @@
 import { ATTRS, ATTR_NAMES, cryptoRng, describeRoll, difficultyName, parsePair, rollCheck, succeeds, type Attr, type Rng, type Roll } from './rules';
 import { builderTextToJson, clampTrack, fromBuilder, inCrisis, newSheet, parseClasses, type Sheet } from './sheet';
 import { readPrompt } from './keywords';
+import { customModal, defaultPanel, modalValues, panelCheck, panelTargets, PRESET_BY_ID, renderPanel } from './panel';
 import type { Combatant, Session, Store } from './store';
 
 // Turns one Discord interaction into one response. Pure apart from the store and the dice, so tests
@@ -20,16 +21,26 @@ export interface Interaction {
   channel_id?: string;
   member?: { user: { id: string; username: string; global_name?: string | null }; nick?: string | null; permissions?: string };
   user?: { id: string; username: string };
-  data?: { name: string; options?: Option[]; resolved?: { attachments?: Record<string, { url: string; filename: string; size: number }> } };
+  data?: {
+    name?: string;
+    options?: Option[];
+    resolved?: { attachments?: Record<string, { url: string; filename: string; size: number }> };
+    /** Buttons, menus and modals */
+    custom_id?: string;
+    component_type?: number;
+    values?: string[];
+    components?: any[];
+  };
 }
 
 export interface Response {
   type: number;
-  data?: { content?: string; embeds?: Embed[]; flags?: number; allowed_mentions?: { parse: string[] } };
+  data?: { content?: string; embeds?: Embed[]; flags?: number; allowed_mentions?: { parse: string[] }; components?: unknown[]; custom_id?: string; title?: string };
 }
 interface Embed { title?: string; description?: string; color?: number; fields?: { name: string; value: string; inline?: boolean }[]; footer?: { text: string } }
 
 const MESSAGE = 4;
+const UPDATE = 7;
 const EPHEMERAL = 64;
 const COLOR = { info: 0x5865f2, ok: 0x43a047, fail: 0xe53935, crit: 0xffb300, fumble: 0x6d1b1b, sheet: 0x7e57c2 };
 const MANAGE_GUILD = 0x20n;
@@ -82,7 +93,40 @@ function rollLine(name: string, pair: [Attr, Attr], s: Sheet, bonus: number, dl:
   return { line: `**${name}** (${s.name}): ${describeRoll(roll)}${verdict}`, roll, ok };
 }
 
+/** Rolls one check for several players from their own sheets. */
+async function rollGroup(store: Store, guild: string, ids: string[], pair: [Attr, Attr], dl: number, bonus: number, rng: Rng) {
+  const lines: string[] = [];
+  let okCount = 0, crit = false, fumble = false;
+  for (const id of ids) {
+    const sheet = await store.getSheet(guild, id);
+    if (!sheet) { lines.push(`${mention(id)}: no sheet in this server.`); continue; }
+    const r = rollLine(mention(id), pair, sheet, bonus, dl, rng);
+    lines.push(r.line);
+    if (r.ok) okCount++;
+    crit ||= r.roll.crit;
+    fumble ||= r.roll.fumble;
+  }
+  const color = crit ? COLOR.crit : fumble ? COLOR.fumble : okCount === ids.length ? COLOR.ok : okCount === 0 ? COLOR.fail : COLOR.info;
+  return { lines, okCount, color };
+}
+
+const sessionButtons = () => [{
+  type: 1,
+  components: [
+    { type: 2, style: 3, custom_id: 'session:join', label: 'Join', emoji: { name: '🙋' } },
+    { type: 2, style: 2, custom_id: 'session:leave', label: 'Leave' },
+    { type: 2, style: 1, custom_id: 'session:panel', label: 'GM panel', emoji: { name: '🎲' } },
+  ],
+}];
+
+async function sheetNames(store: Store, guild: string, ids: string[]) {
+  const names: Record<string, string> = {};
+  for (const id of ids) { const sh = await store.getSheet(guild, id); if (sh) names[id] = sh.name; }
+  return names;
+}
+
 export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
+  if (i.type === 3 || i.type === 5) return handleComponent(i, ctx);
   if (i.type === 1) return { type: 1 }; // PING
   if (i.type !== 2 || !i.data) return oops('Unsupported interaction.');
   const rng = ctx.rng ?? cryptoRng;
@@ -101,7 +145,7 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
   const session = () => store.getSession(channel);
   const isGm = (s: Session | null) => !!s && (s.gmId === userId || isAdmin);
 
-  switch (i.data.name) {
+  switch (i.data.name ?? '') {
     case 'help':
       return reply({
         embeds: [{
@@ -201,7 +245,7 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
     }
 
     case 'hp': case 'mp': case 'ip': case 'fp': {
-      const key = i.data.name;
+      const key = i.data.name as 'hp' | 'mp' | 'ip' | 'fp';
       const who = opt<string>(i.data.options, 'player') ?? userId;
       if (who !== userId && !isGm(await session()) && !isAdmin) return oops("Only this channel's GM can change someone else's sheet.");
       const sheet = await store.getSheet(guild, who);
@@ -236,8 +280,11 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
       switch (sub?.name) {
         case 'start': {
           if (s && !isGm(s)) return oops(`A session is already running here, with ${mention(s.gmId)} as GM.`);
-          await store.putSession(channel, { guildId: guild, gmId: userId, players: s?.players ?? [], fight: null });
-          return reply({ content: `🎲 **Session started.** ${mention(userId)} is the GM. Players: \`/session join\`.` });
+          await store.putSession(channel, { guildId: guild, gmId: userId, players: s?.players ?? [], fight: null, panel: s?.panel });
+          return reply({
+            content: `🎲 **Session started.** ${mention(userId)} is the GM.\nPlayers: press **Join** (you need a sheet). GM: **GM panel** opens your roll panel.`,
+            components: sessionButtons(),
+          });
         }
         case 'join': {
           if (!s) return oops('No session in this channel. The GM starts one with `/session start`.');
@@ -266,17 +313,7 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
           const ids = only ? [only] : s.players;
           if (!ids.length) return oops('Nobody has joined yet: players use `/session join`.');
           const bonus = Number(opt(subOpts, 'bonus') ?? 0);
-          const lines: string[] = [];
-          let okCount = 0, crit = false, fumble = false;
-          for (const id of ids) {
-            const sheet = await store.getSheet(guild, id);
-            if (!sheet) { lines.push(`${mention(id)}: no sheet in this server.`); continue; }
-            const r = rollLine(mention(id), pair, sheet, bonus, dl, rng);
-            lines.push(r.line);
-            if (r.ok) okCount++;
-            crit ||= r.roll.crit;
-            fumble ||= r.roll.fumble;
-          }
+          const { lines, okCount, color } = await rollGroup(store, guild, ids, pair, dl, bonus, rng);
           s.lastPair = pair;
           await store.putSession(channel, s);
           const why = override ? 'chosen by the GM' : reading.matched ? `“${reading.matched}” → ${reading.label}` : `no keyword matched, so ${reading.label}`;
@@ -285,10 +322,15 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
             embeds: [{
               title: `${pair[0]} + ${pair[1]} vs ${difficultyName(dl)} (${dl})`,
               description: `> ${prompt}\n\n${lines.join('\n')}`,
-              color: crit ? COLOR.crit : fumble ? COLOR.fumble : okCount === ids.length ? COLOR.ok : okCount === 0 ? COLOR.fail : COLOR.info,
+              color,
               footer: { text: `${ATTR_NAMES[pair[0]]} + ${ATTR_NAMES[pair[1]]}: ${why}. Difficulty${dlWhy}. ${okCount}/${ids.length} succeed.` },
             }],
           });
+        }
+        case 'panel': {
+          if (!s) return oops('No session in this channel.');
+          if (!isGm(s)) return oops('Only the GM gets the roll panel.');
+          return reply(renderPanel(s, await sheetNames(store, guild, s.players)), true);
         }
         case 'status': {
           if (!s) return oops('No session in this channel.');
@@ -359,4 +401,102 @@ export async function handle(i: Interaction, ctx: Ctx): Promise<Response> {
     }
   }
   return oops('Unknown command.');
+}
+
+// ─────────────────────────── buttons, menus and the custom-check popup ───────────────────────────
+
+async function handleComponent(i: Interaction, ctx: Ctx): Promise<Response> {
+  const rng = ctx.rng ?? cryptoRng;
+  const { store } = ctx;
+  const guild = i.guild_id, channel = i.channel_id;
+  const userId = i.member?.user.id ?? i.user?.id;
+  const id = i.data?.custom_id ?? '';
+  if (!guild || !channel || !userId) return oops('Use me in a server channel.');
+  const isAdmin = i.member?.permissions ? (BigInt(i.member.permissions) & MANAGE_GUILD) !== 0n : false;
+  const s = await store.getSession(channel);
+  if (!s) return oops('This session has ended. The GM can start a new one with `/session start`.');
+
+  // Player buttons on the session message
+  if (id === 'session:join') {
+    const sheet = await store.getSheet(guild, userId);
+    if (!sheet) return oops('Make a sheet first: `/sheet create`, `/sheet quick` or `/sheet import`.');
+    if (s.players.includes(userId)) return oops(`You're already in, as **${sheet.name}**.`);
+    s.players.push(userId);
+    await store.putSession(channel, s);
+    return reply({ content: `**${sheet.name}** (${mention(userId)}) joins the session.` });
+  }
+  if (id === 'session:leave') {
+    if (!s.players.includes(userId)) return oops("You aren't in this session.");
+    s.players = s.players.filter((p) => p !== userId);
+    await store.putSession(channel, s);
+    return reply({ content: `${mention(userId)} leaves the session.` });
+  }
+
+  // Everything else belongs to the GM
+  if (s.gmId !== userId && !isAdmin) return oops('Only the GM can use the roll panel.');
+  const panel = s.panel ?? defaultPanel();
+  const names = () => sheetNames(store, guild, s.players);
+  const save = async () => { s.panel = panel; await store.putSession(channel, s); };
+  const update = async (): Promise<Response> => ({ type: UPDATE, data: renderPanel(s, await names()) as Response['data'] });
+
+  if (id === 'session:panel') {
+    s.panel = panel;
+    return reply(renderPanel(s, await names()), true);
+  }
+  if (id === 'panel:check') {
+    const v = i.data?.values?.[0] ?? '';
+    if (v === 'custom') return customModal(panel) as Response;
+    if (!PRESET_BY_ID[v]) return oops('Unknown check.');
+    panel.check = v;
+    await save();
+    return update();
+  }
+  if (id === 'panel:custom') {
+    const vals = modalValues(i.data?.components);
+    const label = (vals.label?.[0] ?? '').trim().slice(0, 60) || 'Custom check';
+    const a1 = vals.a1?.[0] as Attr, a2 = vals.a2?.[0] as Attr;
+    if (!ATTRS.includes(a1) || !ATTRS.includes(a2)) return oops('Pick two Attributes.');
+    panel.check = 'custom';
+    panel.custom = { label, pair: [a1, a2] };
+    await save();
+    return update();
+  }
+  if (id === 'panel:players') {
+    panel.players = (i.data?.values ?? []).filter((v) => s.players.includes(v));
+    await save();
+    return update();
+  }
+  if (id === 'panel:dl') {
+    const dl = Number(i.data?.values?.[0]);
+    if ([7, 10, 13, 16].includes(dl)) panel.dl = dl;
+    await save();
+    return update();
+  }
+  if (id.startsWith('panel:bonus:')) {
+    panel.bonus = Math.max(-5, Math.min(5, panel.bonus + Number(id.slice('panel:bonus:'.length))));
+    await save();
+    return update();
+  }
+  if (id === 'panel:refresh') {
+    await save();
+    return update();
+  }
+  if (id === 'panel:roll') {
+    const targets = panelTargets(panel, s);
+    if (!targets.length) return oops('Nobody has joined yet.');
+    const check = panelCheck(panel);
+    const { lines, okCount, color } = await rollGroup(store, guild, targets, check.pair, panel.dl, panel.bonus, rng);
+    s.lastPair = check.pair;
+    await save();
+    const bonus = panel.bonus ? ` · bonus ${panel.bonus > 0 ? '+' : ''}${panel.bonus}` : '';
+    return reply({
+      embeds: [{
+        title: `${check.label}: ${check.pair[0]} + ${check.pair[1]} vs ${difficultyName(panel.dl)} (${panel.dl})${bonus}`,
+        description: lines.join('\n'),
+        color,
+        footer: { text: `${okCount}/${targets.length} succeed.` },
+      }],
+    });
+  }
+  return oops('That button is from an older version of the bot.');
 }

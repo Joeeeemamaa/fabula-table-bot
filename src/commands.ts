@@ -86,6 +86,7 @@ export const COMMANDS = [
     options: [
       { type: 1, name: 'start', description: 'Start a session in this channel (you are the GM)', options: [] },
       { type: 1, name: 'join', description: 'Join the session with your sheet', options: [] },
+      { type: 1, name: 'panel', description: 'GM: open your roll panel (menus for the check, players and difficulty)', options: [] },
       { type: 1, name: 'leave', description: 'Leave the session', options: [] },
       {
         type: 1, name: 'roll', description: 'GM: describe what happens; everyone (or one player) rolls',

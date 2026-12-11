@@ -1,6 +1,6 @@
 # Fabula Table Bot
 
-A Discord bot for **Fabula Ultima** tables. Each player keeps a character sheet in the bot. In **session mode** the GM describes what happens and the bot works out the right Check from the words, then rolls it for every player from their own sheet.
+A Discord bot for **Fabula Ultima** tables. Each player keeps a character sheet in the bot. In **session mode** the GM gets a private **roll panel**: pick the check, who rolls and the Difficulty from menus, press **Roll**, and the bot rolls for each player from their own sheet. Made for voice games, where the GM talks instead of typing.
 
 > Unofficial fan tool. Fabula Ultima is by Need Games. This bot uses the game's mechanics (dice, Checks, HP/MP/IP) and class names, never its rule text.
 
@@ -14,21 +14,27 @@ A Discord bot for **Fabula Ultima** tables. Each player keeps a character sheet 
 | `/sheet show` · `/sheet set` · `/sheet delete` | Look, adjust what the bot couldn't count (armor, special effects), remove. |
 | `/check dex+ins difficulty:10` | A Check from your sheet. Equal dice of 6+ are a critical success, double 1s a fumble. |
 | `/hp -12` · `/mp -10` · `/ip -1` · `/fp -1` · `/rest` | Trackers. Half HP or less puts you **in Crisis**; the GM can change anyone's. |
-| `/session start` · `join` · `roll` · `status` · `end` | Session mode (below). |
+| `/session start` · `panel` · `join` · `roll` · `status` · `end` | Session mode with the GM's roll panel (below). |
 | `/fight start` · `add` · `next` · `end` | Initiative (DEX + INS) for every player, enemies the GM adds, turns and rounds. |
 
-### Session mode
+### Session mode and the GM panel
+
+`/session start` posts a message with three buttons: players press **Join**, and the GM presses **GM panel**. The panel is a message only the GM sees:
+
+- **Which check?** Eight common checks, each with its Attributes and examples: Athletics (DEX + MIG: jump, climb, swim), Precision (DEX + INS: sneak, aim, pick a lock), Awareness (INS + WLP: notice, search, persuade), Knowledge (INS + INS), Strength (MIG + MIG), Endurance (MIG + WLP), Resolve (WLP + WLP), Composure (DEX + WLP).
+- **Custom check…** opens a popup: name what they're doing ("Calm the horses") and pick any two Attributes.
+- **Who rolls:** everyone in the session, or the players you pick.
+- **Difficulty:** Easy 7, Normal 10, Hard 13, Very hard 16, plus **Bonus −1 / +1** buttons.
+- **Roll** posts the results for the whole channel; the panel stays open for the next roll, keeping your choices.
 
 ```
-GM:   /session roll prompt:"The bridge collapses, jump for the ledge!"
-
-Bot:  DEX + MIG vs Hard (13)
-      Aria: [d10: 9] + [d6: 4] = 13 → ✅ success
-      Bram: [d6: 2] + [d10: 7] = 9  → ❌ failure
-      Dexterity + Might: "jump" → athletics. Difficulty (from "collapses"). 1/2 succeed.
+Awareness: INS + WLP vs Hard (13)
+Aria: [d8: 8] + [d8: 5] = 13 → ✅ success
+Bram: [d8: 3] + [d8: 5] = 8  → ❌ failure
+1/2 succeed.
 ```
 
-The words pick the Attributes with a fixed keyword table, in English and French (`src/keywords.ts`): *jump, climb, swim* → DEX + MIG, *notice, search, persuade* → INS + WLP, *lift, break* → MIG + MIG, *recall, decipher* → INS + INS, *resist, endure* → MIG + WLP, *fear, focus* → WLP + WLP, and so on. Words like *dangerous* or *easy* set the Difficulty. The footer always says which word decided. The GM can override the Attributes, the Difficulty, or roll for one player only.
+Prefer typing? `/session roll prompt:"The bridge collapses, jump!"` reads the words instead: a fixed keyword table in English and French (`src/keywords.ts`) picks the Attributes ("jump" → DEX + MIG) and the Difficulty ("collapses" → Hard), and the result says which word decided.
 
 ## How it's built
 
@@ -37,7 +43,7 @@ The words pick the Attributes with a fixed keyword table, in English and French 
 - Every request's **Ed25519 signature** is checked; unsigned or tampered requests get a 401.
 - Dice use `crypto.getRandomValues` with rejection sampling, so every face is equally likely.
 - The Check rules are the same as Fabula Ultima Builder's engine. Class bonuses are generated from the builder's data by `scripts/gen-classes.mts`, keeping only names and HP/MP/IP numbers.
-- Tests (`npm test`) cover the rules, the keyword reading, builder imports (file and share link), every command flow and the signature check.
+- Tests (`npm test`) cover the rules, the keyword reading, builder imports (file and share link), every command flow, the GM panel's buttons, menus and popup, and the signature check.
 
 ## Set it up
 

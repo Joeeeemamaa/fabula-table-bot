@@ -16,6 +16,18 @@ export interface Fight {
   round: number;
 }
 
+/** What the GM has picked in the roll panel. */
+export interface PanelState {
+  /** A preset id ("athletics"…) or "custom". */
+  check: string;
+  /** For a custom check: what the GM typed and the pair they picked. */
+  custom?: { label: string; pair: [Attr, Attr] };
+  /** Player ids to roll for; empty means everyone in the session. */
+  players: string[];
+  dl: number;
+  bonus: number;
+}
+
 export interface Session {
   guildId: string;
   gmId: string;
@@ -23,6 +35,7 @@ export interface Session {
   fight: Fight | null;
   /** Last pair the GM's prompt picked, shown in /session status. */
   lastPair?: [Attr, Attr];
+  panel?: PanelState;
 }
 
 export interface Store {

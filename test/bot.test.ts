@@ -265,3 +265,98 @@ describe('worker', () => {
     expect(unsigned.status).toBe(401);
   });
 });
+
+// ─────────────────────────── the GM roll panel ───────────────────────────
+
+function click(user: string, custom_id: string, values?: string[]): Interaction {
+  return {
+    type: 3, guild_id: 'g1', channel_id: 'ch1',
+    member: { user: { id: user, username: user }, permissions: '0' },
+    data: { custom_id, component_type: values ? 3 : 2, values },
+  };
+}
+const panelText = (r: any) => JSON.stringify(r.data.embeds?.[0] ?? {});
+
+describe('GM panel', () => {
+  it('session start posts Join and GM panel buttons; players join by button', async () => {
+    const store = memoryStore();
+    const start = await handle(cmd('gm', 'session', sub('start')), { store });
+    expect(JSON.stringify(start.data!.components)).toContain('session:join');
+    expect(text(await handle(click('p1', 'session:join'), { store }))).toContain('Make a sheet first');
+    await handle(cmd('p1', 'sheet', sub('create', [o('name', 'Aria'), o('dex', 10), o('ins', 8), o('mig', 6), o('wlp', 8)])), { store });
+    expect(text(await handle(click('p1', 'session:join'), { store }))).toContain('Aria');
+    expect(store.sessions.get('ch1')!.players).toEqual(['p1']);
+    await handle(click('p1', 'session:leave'), { store });
+    expect(store.sessions.get('ch1')!.players).toEqual([]);
+  });
+
+  it('opens only for the GM, and only the GM sees it', async () => {
+    const store = await withSheets();
+    expect(text(await handle(click('p1', 'session:panel'), { store }))).toContain('Only the GM');
+    const r = await handle(click('gm', 'session:panel'), { store });
+    expect(r.data!.flags).toBe(64);
+    expect(panelText(r)).toContain('Athletics');
+    expect(panelText(r)).toContain('everyone (2)');
+    expect((r.data!.components as any[]).length).toBe(4);
+    expect(text(await handle(cmd('gm', 'session', sub('panel')), { store }))).toContain('GM roll panel');
+  });
+
+  it('menus change the check, players, difficulty and bonus; the panel message updates', async () => {
+    const store = await withSheets();
+    const a = await handle(click('gm', 'panel:check', ['knowledge']), { store });
+    expect(a.type).toBe(7);
+    expect(panelText(a)).toContain('Knowledge');
+    const b = await handle(click('gm', 'panel:players', ['p2']), { store });
+    expect(panelText(b)).toContain('Bram');
+    expect(panelText(b)).not.toContain('Aria');
+    await handle(click('gm', 'panel:dl', ['16']), { store });
+    const c = await handle(click('gm', 'panel:bonus:+1'), { store });
+    expect(panelText(c)).toContain('Very hard (16)');
+    expect(panelText(c)).toContain('bonus +1');
+    expect(store.sessions.get('ch1')!.panel).toMatchObject({ check: 'knowledge', players: ['p2'], dl: 16, bonus: 1 });
+  });
+
+  it('Roll posts the result for everyone with the picked check', async () => {
+    const store = await withSheets();
+    await handle(click('gm', 'panel:check', ['strength']), { store });
+    await handle(click('gm', 'panel:dl', ['7']), { store });
+    const r = await handle(click('gm', 'panel:roll'), { store, rng: loaded(4, 3) });
+    expect(r.type).toBe(4);
+    expect(r.data!.flags).toBeUndefined();
+    const t = text(r);
+    expect(t).toContain('Strength: MIG + MIG vs Easy (7)');
+    expect(t).toContain('Aria');
+    expect(t).toContain('Bram');
+    expect(t).toContain('2/2 succeed');
+  });
+
+  it('Custom opens a popup; its answer becomes the check', async () => {
+    const store = await withSheets();
+    const modal = await handle(click('gm', 'panel:check', ['custom']), { store });
+    expect(modal.type).toBe(9);
+    expect(modal.data!.custom_id).toBe('panel:custom');
+    const submit: Interaction = {
+      type: 5, guild_id: 'g1', channel_id: 'ch1',
+      member: { user: { id: 'gm', username: 'gm' }, permissions: '0' },
+      data: {
+        custom_id: 'panel:custom',
+        components: [
+          { type: 18, component: { type: 4, custom_id: 'label', value: 'Calm the horses' } },
+          { type: 18, component: { type: 3, custom_id: 'a1', values: ['INS'] } },
+          { type: 18, component: { type: 3, custom_id: 'a2', values: ['WLP'] } },
+        ],
+      },
+    };
+    const updated = await handle(submit, { store });
+    expect(updated.type).toBe(7);
+    expect(panelText(updated)).toContain('Calm the horses');
+    const r = await handle(click('gm', 'panel:roll'), { store, rng: loaded(5, 5) });
+    expect(text(r)).toContain('Calm the horses: INS + WLP');
+  });
+
+  it("players can't use the panel controls", async () => {
+    const store = await withSheets();
+    expect(text(await handle(click('p1', 'panel:roll'), { store }))).toContain('Only the GM');
+    expect(text(await handle(click('p1', 'panel:dl', ['16']), { store }))).toContain('Only the GM');
+  });
+});
