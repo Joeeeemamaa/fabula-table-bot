@@ -11,8 +11,9 @@ if (fs.existsSync('.env')) {
   }
 }
 const { DISCORD_APPLICATION_ID: app, DISCORD_TOKEN: token, GUILD_ID: guild } = process.env;
-if (!app || !token) {
-  console.error('Set DISCORD_APPLICATION_ID and DISCORD_TOKEN (see README, "Set it up").');
+const missing = [!app && 'DISCORD_APPLICATION_ID', !token && 'DISCORD_TOKEN'].filter(Boolean);
+if (missing.length) {
+  console.error(`Missing ${missing.join(' and ')}: put ${missing.length > 1 ? 'them' : 'it'} in .env next to package.json (see README, "Set it up").`);
   process.exit(1);
 }
 
