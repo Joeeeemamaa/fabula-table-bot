@@ -429,3 +429,15 @@ describe('GM panel buttons', () => {
     expect(walk(r).length).toBeLessThanOrEqual(40);
   });
 });
+
+describe('Discord accepts the panel', () => {
+  it('uses only real emojis on buttons and menus (Discord rejects the whole message otherwise)', async () => {
+    const store = await withSheets();
+    await handle(click('gm', 'panel:check:custom'), { store });
+    const r = await handle(click('gm', 'session:panel'), { store });
+    const start = await handle(cmd('gm', 'session', sub('start')), { store });
+    const emojis = [...walk(r), ...walk(start)].flatMap((c: any) => [c.emoji?.name, ...(c.options ?? []).map((o: any) => o.emoji?.name)]).filter(Boolean);
+    expect(emojis.length).toBeGreaterThan(10);
+    for (const e of emojis) expect(e, e).toMatch(/^\p{Extended_Pictographic}️?$/u);
+  });
+});

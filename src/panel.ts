@@ -115,7 +115,7 @@ export function renderPanel(s: Session, sheets: Record<string, Sheet>) {
       ...DIFFICULTIES.map((d) => btn(`panel:dl:${d.dl}`, `${d.name} ${d.dl}`, p.dl === d.dl)),
       { type: 2, style: BUTTON.success, custom_id: 'panel:roll', label: 'Roll', emoji: { name: '🎲' } },
     ]),
-    row([btn('panel:bonus:-1', 'Bonus −1'), btn('panel:bonus:+1', 'Bonus +1'), btn('panel:all', 'Everyone'), btn('panel:refresh', 'Refresh', false, { emoji: { name: '↻' } })]),
+    row([btn('panel:bonus:-1', 'Bonus −1'), btn('panel:bonus:+1', 'Bonus +1'), btn('panel:all', 'Everyone'), btn('panel:refresh', 'Refresh', false, { emoji: { name: '🔄' } })]),
   );
 
   return { flags: COMPONENTS_V2, components: [box(GOLD, parts)] };
