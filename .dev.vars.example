@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `npm run dev` (never commit .dev.vars)
+DISCORD_PUBLIC_KEY=your-app-public-key-from-the-developer-portal

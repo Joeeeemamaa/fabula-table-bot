@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "fabula-table-bot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fabula-table-bot",
+      // Replace with the id `npx wrangler d1 create fabula-table-bot` prints (see README).
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}
